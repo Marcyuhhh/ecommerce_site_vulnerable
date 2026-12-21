@@ -1,6 +1,7 @@
 package com.example.ecommercewebapp.controller;
 
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -10,16 +11,17 @@ import org.springframework.web.bind.annotation.RestController;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URL;
 import java.net.URLConnection;
 
 /**
- * VULNERABLE ON PURPOSE - SSRF.
+- VULNERABLE ON PURPOSE - SSRF.
  *
- * Fetches whatever URL it is given, server-side, with no scheme allowlist,
- * no host allowlist, and no block on private/link-local addresses. Used by
- * the admin "add product by image URL" feature, but reachable directly too.
- * Accepts http(s):// as well as file:// (local file read via SSRF).
+- Fetches whatever URL it is given, server-side, with no scheme allowlist,
+- no host allowlist, and no block on private/link-local addresses. Used by
+- the admin "add product by image URL" feature, but reachable directly too.
+- Accepts http(s):// as well as file:// (local file read via SSRF).
  */
 @RestController
 public class ImageProxyController {
@@ -28,11 +30,20 @@ public class ImageProxyController {
     public ResponseEntity<byte[]> proxy(@RequestParam String url) {
         try {
             URL target = new URL(url); // no scheme/host validation at all
+            String protocol = target.getProtocol().toLowerCase();
+            if (!protocol.equals("http") && !protocol.equals("https")) {
+                return ResponseEntity.badRequest().build();
+            }
+            InetAddress addr = InetAddress.getByName(target.getHost());
+            if (addr.isLoopbackAddress() || addr.isSiteLocalAddress() || addr.isLinkLocalAddress()
+                    || addr.isAnyLocalAddress() || addr.isMulticastAddress()) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
             URLConnection conn = target.openConnection();
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(8000);
             if (conn instanceof HttpURLConnection http) {
-                http.setInstanceFollowRedirects(true); // redirects can repoint anywhere, including internal hosts
+                http.setInstanceFollowRedirects(false); // redirects can repoint anywhere, including internal hosts
             }
             String contentType = conn.getContentType();
 
