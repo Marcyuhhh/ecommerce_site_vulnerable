@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.List;
 
 /**
  * VULNERABLE ON PURPOSE - admin "add product" page.
@@ -62,12 +63,20 @@ public class AdminProductController {
 
             // No sanitization: "../../foo.html" in the filename escapes the
             // uploads directory; no extension allowlist either.
-            String rawName = imageFile.getOriginalFilename();
-            Path target = Paths.get(UPLOAD_DIR, rawName);
-            Files.createDirectories(target.getParent());
+            String originalName = Paths.get(imageFile.getOriginalFilename()).getFileName().toString();
+            String ext = originalName.contains(".") ? originalName.substring(originalName.lastIndexOf(".")).toLowerCase() : "";
+            if (!List.of(".png", ".jpg", ".jpeg", ".webp").contains(ext)) {
+                throw new IllegalArgumentException("Unsupported file type");
+            }
+            String safeName = java.util.UUID.randomUUID() + ext;
+            Path uploadRoot = Paths.get(UPLOAD_DIR).toAbsolutePath().normalize();
+            Path target = uploadRoot.resolve(safeName).normalize();
+            if (!target.startsWith(uploadRoot)) {
+                throw new SecurityException("Invalid upload path");
+            }
+            Files.createDirectories(uploadRoot);
             imageFile.transferTo(target.toFile());
-
-            finalImageUrl = "/uploads/" + rawName;
+            finalImageUrl = "/uploads/" + safeName;
         }
 
         LocalDate exp = null;
